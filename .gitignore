@@ -1,0 +1,13 @@
+# Compiled binaries and build artifacts
+ml_kem_768
+lll_attack
+*.o
+*.out
+*.exe
+ml_kem_results.json
+
+# Python / OS / Editor
+__pycache__/
+*.pyc
+.DS_Store
+*.swp

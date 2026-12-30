@@ -1,0 +1,1596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>lattice-kyber-zero — NIST FIPS 203 ML-KEM-768 &amp; LLL Cryptanalysis Lab</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+      --accent-soft: rgba(2, 132, 199, 0.12);
+      --emerald: #059669;
+      --emerald-soft: rgba(5, 150, 105, 0.12);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.14);
+      --rose: #e11d48;
+      --rose-soft: rgba(225, 29, 72, 0.12);
+      --violet: #7c3aed;
+      --canvas-bg: #f8fafc;
+      --grid-dot: #94a3b8;
+      --grid-axis: #64748b;
+    }
+
+    html.dark {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --rose: #fb7185;
+      --rose-soft: rgba(251, 113, 133, 0.14);
+      --violet: #a78bfa;
+      --canvas-bg: #0f172a;
+      --grid-dot: #475569;
+      --grid-axis: #64748b;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .card {
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 0.875rem;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+    }
+
+    .subcard {
+      background-color: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 0.625rem;
+    }
+
+    .muted { color: var(--muted); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+    .tab-btn {
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      color: var(--muted);
+      transition: all 0.15s ease;
+    }
+    .tab-btn.active {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(2, 132, 199, 0.3);
+    }
+    html.dark .tab-btn.active {
+      color: #0b1120;
+      font-weight: 700;
+    }
+
+    .btn-primary {
+      background-color: var(--accent);
+      color: #ffffff;
+      font-weight: 600;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+    html.dark .btn-primary { color: #0b1120; }
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:active { transform: scale(0.98); }
+
+    .btn-secondary {
+      background-color: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-weight: 500;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .btn-secondary:hover { border-color: var(--accent); }
+
+    .ct-byte {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.72rem;
+      padding: 0.2rem 0.28rem;
+      border-radius: 0.28rem;
+      border: 1px solid var(--border);
+      background-color: var(--surface);
+      cursor: pointer;
+      transition: all 0.12s ease;
+      text-align: center;
+      user-select: none;
+    }
+    .ct-byte:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .ct-byte.tampered {
+      background-color: var(--rose-soft);
+      border-color: var(--rose);
+      color: var(--rose);
+      font-weight: 700;
+    }
+  </style>
+  <script>
+    // Respect OS theme preference by default before paint
+    (function() {
+      const saved = localStorage.getItem("lkz-theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      if (saved === "dark" || (!saved && prefersDark)) {
+        document.documentElement.classList.add("dark");
+      }
+    })();
+  </script>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="border-b" style="border-color: var(--border); background-color: var(--surface);">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg font-bold text-sm mono"
+                style="background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent);">
+            Λq
+          </span>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight">lattice-kyber-zero</h1>
+          <span class="hidden sm:inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full mono"
+                style="background: var(--emerald-soft); color: var(--emerald);">
+            FIPS 203 ML-KEM-768
+          </span>
+        </div>
+        <p class="text-xs sm:text-sm muted mt-1">
+          Zero-Dependency C++17 Post-Quantum ML-KEM-768 &amp; LLL Lattice-Reduction Cryptanalysis Engine
+        </p>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <button id="themeToggle" class="btn-secondary px-3 py-1.5 rounded-lg text-xs sm:text-sm flex items-center gap-1.5"
+                title="Toggle light/dark mode">
+          <span id="themeIcon">🌙</span>
+          <span id="themeLabel">Theme</span>
+        </button>
+        <a href="https://github.com/psreek-ai/lattice-kyber-zero" target="_blank" rel="noopener noreferrer"
+           class="btn-secondary px-3 py-1.5 rounded-lg text-xs sm:text-sm flex items-center gap-1.5">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+          </svg>
+          GitHub
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Tab Switcher -->
+    <div class="flex flex-wrap gap-2.5" role="tablist">
+      <button id="tabBtn1" class="tab-btn active px-4 py-2.5 rounded-xl text-sm font-semibold" role="tab" aria-selected="true">
+        1. Live LLL Lattice Reduction &amp; Toy-LWE Cracker
+      </button>
+      <button id="tabBtn2" class="tab-btn px-4 py-2.5 rounded-xl text-sm font-semibold" role="tab" aria-selected="false">
+        2. Live ML-KEM-768 NTT &amp; CCA2 Demo
+      </button>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- TAB 1: LIVE LLL LATTICE REDUCTION & TOY-LWE CRACKER                -->
+    <!-- ================================================================== -->
+    <section id="tabPanel1" class="space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Interactive 2D Lattice Canvas -->
+        <div class="lg:col-span-7 card p-5 flex flex-col gap-4">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold">Interactive 2D LLL Basis Reduction</h2>
+              <p class="text-xs muted mt-0.5">
+                Drag the arrow tips of <span class="font-semibold" style="color: var(--rose);">b₁</span> and
+                <span class="font-semibold" style="color: var(--amber);">b₂</span> (or pick a skewed unimodular basis) and watch LLL (δ = 0.99) snap them orthogonal step-by-step.
+              </p>
+            </div>
+            <span id="lllStatusBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full mono"
+                  style="background: var(--rose-soft); color: var(--rose);">
+              Skewed Basis
+            </span>
+          </div>
+
+          <div class="relative rounded-xl overflow-hidden border" style="border-color: var(--border); background: var(--canvas-bg);">
+            <canvas id="latticeCanvas" width="680" height="420" class="w-full h-auto block cursor-grab active:cursor-grabbing"></canvas>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button id="btnStepLLL" class="btn-primary px-3.5 py-2 rounded-lg text-xs sm:text-sm">Step LLL (1 op)</button>
+            <button id="btnAnimLLL" class="btn-primary px-3.5 py-2 rounded-lg text-xs sm:text-sm" style="background-color: var(--emerald);">Animate LLL</button>
+            <button id="btnPreset1" class="btn-secondary px-3 py-2 rounded-lg text-xs">Skew (3,4)/(5,7)</button>
+            <button id="btnPreset2" class="btn-secondary px-3 py-2 rounded-lg text-xs">Fibonacci (5,8)/(8,13)</button>
+            <button id="btnPreset3" class="btn-secondary px-3 py-2 rounded-lg text-xs">Random Skew</button>
+          </div>
+
+          <!-- Live Geometric Metrics -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+            <div class="subcard p-2.5">
+              <div class="text-[11px] muted uppercase tracking-wide">|det(B)|</div>
+              <div id="mDet" class="text-base font-bold mono mt-0.5">1</div>
+            </div>
+            <div class="subcard p-2.5">
+              <div class="text-[11px] muted uppercase tracking-wide">Angle θ</div>
+              <div id="mAngle" class="text-base font-bold mono mt-0.5">1.33°</div>
+            </div>
+            <div class="subcard p-2.5">
+              <div class="text-[11px] muted uppercase tracking-wide">Orthog. Defect</div>
+              <div id="mDefect" class="text-base font-bold mono mt-0.5">43.0×</div>
+            </div>
+            <div class="subcard p-2.5">
+              <div class="text-[11px] muted uppercase tracking-wide">GS μ₁,₀</div>
+              <div id="mMu" class="text-base font-bold mono mt-0.5">1.720</div>
+            </div>
+          </div>
+
+          <!-- Step-by-Step LLL Trace -->
+          <div class="subcard p-3">
+            <div class="text-xs font-semibold uppercase tracking-wide muted mb-1.5">LLL Reduction Trace</div>
+            <div id="lllLog" class="mono text-xs space-y-1 max-h-28 overflow-y-auto muted"></div>
+          </div>
+        </div>
+
+        <!-- Live Browser Toy-LWE Cracker -->
+        <div class="lg:col-span-5 card p-5 flex flex-col gap-4">
+          <div>
+            <h2 class="text-lg font-bold">Live Toy-LWE Kannan Embedding Cracker</h2>
+            <p class="text-xs muted mt-0.5">
+              Runs real LLL (<span class="mono">δ = 0.99</span>) right in your browser on the Bai-Galbraith / Kannan
+              <span class="mono">(2n+1)×(2n+1)</span> embedding lattice of <span class="mono">b = A·s + e (mod 3329)</span>.
+            </p>
+          </div>
+
+          <div class="subcard p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <label for="lweDimSlider" class="text-xs font-semibold">Secret Dimension <span class="mono">n</span></label>
+              <span id="lweDimLabel" class="mono text-xs font-bold px-2 py-0.5 rounded"
+                    style="background: var(--accent-soft); color: var(--accent);">n = 10 (d = 21)</span>
+            </div>
+            <input id="lweDimSlider" type="range" min="4" max="16" step="2" value="10" class="w-full accent-sky-500" />
+            <div class="flex items-center justify-between text-[11px] muted mono">
+              <span>n=4 (d=9)</span>
+              <span>n=10 (d=21)</span>
+              <span>n=16 (d=33)</span>
+            </div>
+
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-xs font-semibold">Error Distribution (q = 3329)</span>
+              <select id="lweNoiseSelect" class="btn-secondary rounded-lg px-2.5 py-1 text-xs mono">
+                <option value="cbd2">CBD₂ (σ = 1.0, ML-KEM exact)</option>
+                <option value="gauss75">Gaussian (σ = 7.5, cliff regime)</option>
+              </select>
+            </div>
+
+            <button id="btnCrackLWE" class="btn-primary w-full py-2.5 rounded-lg text-sm">
+              Generate &amp; Crack Toy LWE Key
+            </button>
+          </div>
+
+          <!-- Attack Outcome -->
+          <div id="lweOutcomeBox" class="subcard p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wide muted">Attack Result</span>
+              <span id="lweBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full mono"
+                    style="background: var(--emerald-soft); color: var(--emerald);">READY</span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-center">
+              <div class="p-2 rounded-lg border" style="border-color: var(--border); background: var(--surface);">
+                <div class="text-[10px] muted uppercase">LLL Time</div>
+                <div id="lweTime" class="text-sm font-bold mono">—</div>
+              </div>
+              <div class="p-2 rounded-lg border" style="border-color: var(--border); background: var(--surface);">
+                <div class="text-[10px] muted uppercase">Swaps</div>
+                <div id="lweSwaps" class="text-sm font-bold mono">—</div>
+              </div>
+              <div class="p-2 rounded-lg border" style="border-color: var(--border); background: var(--surface);">
+                <div class="text-[10px] muted uppercase">||b₀|| / GH</div>
+                <div id="lweRatio" class="text-sm font-bold mono">—</div>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div>
+                <div class="text-[11px] muted font-semibold mb-1">Hidden True Secret <span class="mono">s</span>:</div>
+                <div id="lweTrueSecret" class="flex flex-wrap gap-1 mono text-xs"></div>
+              </div>
+              <div>
+                <div class="text-[11px] muted font-semibold mb-1">LLL-Recovered <span class="mono">ŝ</span>:</div>
+                <div id="lweRecSecret" class="flex flex-wrap gap-1 mono text-xs"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ML-KEM-768 Immunity Wall -->
+          <div class="subcard p-3.5 border-l-4" style="border-left-color: var(--rose);">
+            <div class="text-xs font-bold mb-1">Why ML-KEM-768 (n·k = 768, d = 1537) Is Immune</div>
+            <p class="text-xs muted leading-relaxed">
+              LLL achieves empirical root Hermite factor <span class="mono font-semibold">δ₀ ≈ 1.0219</span>. At
+              <span class="mono">d = 1537</span>, LLL's approximation error explodes to
+              <span class="mono font-semibold" style="color: var(--rose);">1.0219¹⁵³⁷ ≈ 2.89 × 10¹⁴</span>, dwarfing
+              ML-KEM-768's uSVP gap (<span class="mono">GH / ||v*|| ≈ 13.9×</span>) by over 13 orders of magnitude.
+              Breaking it requires BKZ-625 (<span class="mono">~2¹⁸²</span> classical operations, NIST Security Level 3).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- C++17 Verified LLL Scaling Table -->
+      <div class="card p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-base font-bold">Verified C++17 LLL Scaling &amp; uSVP Recovery Cliff (<span class="mono">lll_attack.cpp</span>)</h3>
+            <p class="text-xs muted">Measured on exact square LWE <span class="mono">b = A·s + e (mod 3329)</span>, <span class="mono">δ = 0.99</span>, compiled with <span class="mono">g++ -O3 -std=c++17</span>.</p>
+          </div>
+          <span class="text-xs mono px-2.5 py-1 rounded-full" style="background: var(--amber-soft); color: var(--amber);">
+            RHF δ₀ → 1.0200 (Gama-Nguyen limit 1.0219)
+          </span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm text-left mono border-collapse">
+            <thead>
+              <tr class="border-b muted" style="border-color: var(--border);">
+                <th class="py-2 pr-3">n</th>
+                <th class="py-2 pr-3">Embed d</th>
+                <th class="py-2 pr-3">CBD₂ Recovery</th>
+                <th class="py-2 pr-3">Avg ms</th>
+                <th class="py-2 pr-3">Avg Swaps</th>
+                <th class="py-2 pr-3">||v*|| vs GH</th>
+                <th class="py-2 pr-3">Empirical δ₀</th>
+                <th class="py-2">σ=7.5 Cliff Recovery</th>
+              </tr>
+            </thead>
+            <tbody id="lllBenchTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 2: LIVE ML-KEM-768 NTT & CCA2 DEMO                             -->
+    <!-- ================================================================== -->
+    <section id="tabPanel2" class="space-y-6 hidden">
+      <!-- NTT Butterfly Visualizer -->
+      <div class="card p-5 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold">Interactive ℤ₃₃₂₉ Number Theoretic Transform (NTT) Butterfly Visualizer</h2>
+            <p class="text-xs muted mt-0.5">
+              Cooley-Tukey negacyclic NTT over <span class="mono">ℤ₃₃₂₉[X]/(X¹⁶ + 1)</span> (using exact 16th root <span class="mono">ψ = 17¹⁶ ≡ 2642 mod 3329</span>, <span class="mono">ψ⁸ ≡ −1</span>)
+              with live schoolbook <span class="mono">O(n²)</span> convolution verification + full 256-coeff FIPS 203 NTT self-test.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button id="btnNttRandom" class="btn-secondary px-3 py-1.5 rounded-lg text-xs">New Random Polys</button>
+            <button id="btnNtt256Test" class="btn-primary px-3 py-1.5 rounded-lg text-xs">Verify Full n=256 FIPS 203 NTT</button>
+          </div>
+        </div>
+
+        <!-- Stage Selector -->
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold muted mr-1">Active Butterfly Stage:</span>
+          <button class="ntt-stage-btn btn-secondary px-3 py-1 rounded-lg text-xs mono" data-stage="0">Stage 0 (len=8)</button>
+          <button class="ntt-stage-btn btn-secondary px-3 py-1 rounded-lg text-xs mono" data-stage="1">Stage 1 (len=4)</button>
+          <button class="ntt-stage-btn btn-secondary px-3 py-1 rounded-lg text-xs mono" data-stage="2">Stage 2 (len=2)</button>
+          <button class="ntt-stage-btn btn-secondary px-3 py-1 rounded-lg text-xs mono" data-stage="3">BaseCaseMul (8×deg-1)</button>
+        </div>
+
+        <div class="rounded-xl border p-3 overflow-x-auto" style="border-color: var(--border); background: var(--canvas-bg);">
+          <svg id="nttSvg" viewBox="0 0 920 310" class="w-full min-w-[680px] h-auto block"></svg>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs mono">
+          <div class="subcard p-3">
+            <div class="font-semibold mb-1" style="color: var(--accent);">16-Coeff NTT vs Schoolbook Verification:</div>
+            <div id="ntt16Verify" class="muted break-all"></div>
+          </div>
+          <div class="subcard p-3">
+            <div class="font-semibold mb-1" style="color: var(--emerald);">Full FIPS 203 n=256 NTT Self-Test (ζ = 17, BitRev7):</div>
+            <div id="ntt256Verify" class="muted">Click "Verify Full n=256 FIPS 203 NTT" to run 20 random 256-coeff negacyclic convolutions in JS.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Real FIPS 203 ML-KEM-768 & Ciphertext Bit-Flipper -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 card p-5 space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 class="text-lg font-bold">Live FIPS 203 ML-KEM-768 Ciphertext Bit-Flipper (CCA2)</h2>
+              <p class="text-xs muted mt-0.5">
+                Real in-browser FIPS 202 Keccak-f[1600] + FIPS 203 ML-KEM-768 (<span class="mono">ek=1184B, dk=2400B, ct=1088B</span>).
+                Click any ciphertext byte below to flip its LSB and trigger Fujisaki-Okamoto implicit rejection!
+              </p>
+            </div>
+            <span id="keccakSelfCheck" class="text-xs mono px-2.5 py-0.5 rounded-full"
+                  style="background: var(--emerald-soft); color: var(--emerald);">SHA3-256 Verified</span>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button id="btnKemRun" class="btn-primary px-3.5 py-2 rounded-lg text-xs sm:text-sm">New KeyGen + Encaps</button>
+            <button id="btnFlipRandom" class="btn-secondary px-3 py-2 rounded-lg text-xs sm:text-sm" style="border-color: var(--rose); color: var(--rose);">Flip Random Bit</button>
+            <button id="btnRestoreCt" class="btn-secondary px-3 py-2 rounded-lg text-xs sm:text-sm">Restore Clean CT</button>
+            <button id="btnDecapsAgain" class="btn-secondary px-3 py-2 rounded-lg text-xs sm:text-sm">Re-Run Decaps</button>
+          </div>
+
+          <!-- Interactive Ciphertext Hex Slice (first 64 of 1088 bytes) -->
+          <div>
+            <div class="flex items-center justify-between text-xs muted mb-1.5">
+              <span>Interactive Ciphertext Bytes <span class="mono">[0..63]</span> of <span class="mono">1088 B</span> (click any byte to XOR <span class="mono">0x01</span>):</span>
+              <span id="tamperSummary" class="mono font-semibold">0 bits flipped</span>
+            </div>
+            <div id="ctGrid" class="grid grid-cols-8 sm:grid-cols-16 gap-1" style="grid-template-columns: repeat(16, minmax(0, 1fr));"></div>
+          </div>
+
+          <!-- Decapsulation Inspector -->
+          <div id="ccaStatusCard" class="subcard p-4 space-y-2.5 border-l-4" style="border-left-color: var(--emerald);">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="ccaHeadline" class="text-sm font-bold" style="color: var(--emerald);">VALID CIPHERTEXT — Exact Shared Secret Match</span>
+              <span id="ccaTiming" class="text-xs mono muted">—</span>
+            </div>
+            <div class="space-y-1.5 text-xs mono">
+              <div class="flex flex-col sm:flex-row sm:items-center gap-1">
+                <span class="muted w-32 shrink-0">Alice Encaps K:</span>
+                <span id="ssAlice" class="break-all font-semibold"></span>
+              </div>
+              <div class="flex flex-col sm:flex-row sm:items-center gap-1">
+                <span class="muted w-32 shrink-0">Bob Decaps K_out:</span>
+                <span id="ssBob" class="break-all font-semibold"></span>
+              </div>
+              <div class="flex flex-col sm:flex-row sm:items-center gap-1">
+                <span class="muted w-32 shrink-0">FO Re-encrypt c==c':</span>
+                <span id="foCheck" class="font-semibold"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Verified C++17 Benchmarks Card -->
+        <div class="lg:col-span-5 card p-5 space-y-4">
+          <div>
+            <h2 class="text-lg font-bold">Verified C++17 FIPS 203 Benchmarks</h2>
+            <p class="text-xs muted mt-0.5">
+              Zero-dependency <span class="mono">ml_kem_768.cpp</span> (<span class="mono">g++ -O3 -std=c++17</span>, 500 benchmark iterations each).
+            </p>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <div class="flex justify-between text-xs mono mb-1">
+                <span class="font-semibold">ML-KEM.KeyGen</span>
+                <span><strong>6,614 ops/s</strong> (0.151 ms)</span>
+              </div>
+              <div class="w-full h-2.5 rounded-full overflow-hidden" style="background: var(--surface-2);">
+                <div class="h-full rounded-full" style="width: 100%; background: var(--accent);"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mono mb-1">
+                <span class="font-semibold">ML-KEM.Encaps</span>
+                <span><strong>5,801 ops/s</strong> (0.172 ms)</span>
+              </div>
+              <div class="w-full h-2.5 rounded-full overflow-hidden" style="background: var(--surface-2);">
+                <div class="h-full rounded-full" style="width: 87.7%; background: var(--emerald);"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between text-xs mono mb-1">
+                <span class="font-semibold">ML-KEM.Decaps</span>
+                <span><strong>5,114 ops/s</strong> (0.196 ms)</span>
+              </div>
+              <div class="w-full h-2.5 rounded-full overflow-hidden" style="background: var(--surface-2);">
+                <div class="h-full rounded-full" style="width: 77.3%; background: var(--violet);"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="subcard p-3.5 space-y-2 text-xs">
+            <div class="font-bold uppercase tracking-wide muted text-[11px]">Cryptographic Verification Checklist</div>
+            <div class="flex justify-between mono"><span>NIST FIPS 202 SHA3/SHAKE Vectors</span><span style="color: var(--emerald);" class="font-bold">8/8 PASS</span></div>
+            <div class="flex justify-between mono"><span>NTT vs O(n²) Schoolbook (100 trials)</span><span style="color: var(--emerald);" class="font-bold">0 ERRORS</span></div>
+            <div class="flex justify-between mono"><span>Byte Sizes (ek / dk / ct / ss)</span><span class="font-bold">1184/2400/1088/32</span></div>
+            <div class="flex justify-between mono"><span>Randomized KEM Roundtrips</span><span style="color: var(--emerald);" class="font-bold">100/100 PASS</span></div>
+            <div class="flex justify-between mono"><span>Single-Bit Tamper Implicit Reject</span><span style="color: var(--emerald);" class="font-bold">100/100 PASS</span></div>
+          </div>
+
+          <div class="subcard p-3.5 text-xs muted leading-relaxed">
+            <span class="font-semibold" style="color: var(--amber);">Educational Security Notice:</span>
+            This implementation faithfully follows NIST FIPS 202 &amp; FIPS 203 for education and research, but is
+            <strong>not hardened against timing, cache, or power side-channel attacks</strong>. Use audited constant-time
+            libraries (e.g., liboqs, OpenSSL 3.5+, BoringSSL) for production secrets.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t mt-8" style="border-color: var(--border); background-color: var(--surface);">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs muted">
+      <div>
+        <strong>lattice-kyber-zero</strong> · MIT License · Copyright (c) 2026 psreek-ai
+      </div>
+      <div class="flex items-center gap-4">
+        <a href="https://github.com/psreek-ai/lattice-kyber-zero" target="_blank" rel="noopener noreferrer"
+           class="underline hover:opacity-80" style="color: var(--accent);">
+          github.com/psreek-ai/lattice-kyber-zero
+        </a>
+      </div>
+    </div>
+  </footer>
+
+<script>
+// ============================================================================
+// Theme Toggle & Tab Navigation
+// ============================================================================
+const themeBtn = document.getElementById("themeToggle");
+function syncThemeUI() {
+  const isDark = document.documentElement.classList.contains("dark");
+  document.getElementById("themeIcon").textContent = isDark ? "☀️" : "🌙";
+  document.getElementById("themeLabel").textContent = isDark ? "Light" : "Dark";
+  if (typeof drawLattice === "function") drawLattice();
+  if (typeof renderNttSvg === "function") renderNttSvg();
+}
+themeBtn.addEventListener("click", () => {
+  document.documentElement.classList.toggle("dark");
+  localStorage.setItem("lkz-theme", document.documentElement.classList.contains("dark") ? "dark" : "light");
+  syncThemeUI();
+});
+
+const tabBtn1 = document.getElementById("tabBtn1");
+const tabBtn2 = document.getElementById("tabBtn2");
+const tabPanel1 = document.getElementById("tabPanel1");
+const tabPanel2 = document.getElementById("tabPanel2");
+let tab2Initialized = false;
+
+function selectTab(idx) {
+  const is1 = idx === 1;
+  tabBtn1.classList.toggle("active", is1);
+  tabBtn2.classList.toggle("active", !is1);
+  tabBtn1.setAttribute("aria-selected", String(is1));
+  tabBtn2.setAttribute("aria-selected", String(!is1));
+  tabPanel1.classList.toggle("hidden", !is1);
+  tabPanel2.classList.toggle("hidden", is1);
+  if (!is1 && !tab2Initialized) {
+    tab2Initialized = true;
+    initNttVisualizer();
+    runKemDemo(true);
+  }
+}
+tabBtn1.addEventListener("click", () => selectTab(1));
+tabBtn2.addEventListener("click", () => selectTab(2));
+
+// ============================================================================
+// Verified C++17 LLL Scaling Table Data (exact match to crypto_results.json)
+// ============================================================================
+const VERIFIED_LLL_ROWS = [
+  { n: 8,  d: 17, rec: "10/10 (100%)", ms: "1.31",    swaps: "1,003",  vstar: "3.82", gh: "45.35",  rhf: "1.0103", cliff: "10/10 (100%)" },
+  { n: 12, d: 25, rec: "10/10 (100%)", ms: "8.26",    swaps: "2,981",  vstar: "5.05", gh: "59.35",  rhf: "1.0155", cliff: "10/10 (100%)" },
+  { n: 16, d: 33, rec: "10/10 (100%)", ms: "31.51",   swaps: "6,114",  vstar: "5.45", gh: "70.93",  rhf: "1.0170", cliff: "10/10 (100%)" },
+  { n: 20, d: 41, rec: "10/10 (100%)", ms: "79.77",   swaps: "10,095", vstar: "6.10", gh: "80.98",  rhf: "1.0185", cliff: "10/10 (100%)" },
+  { n: 24, d: 49, rec: "8/8 (100%)",   ms: "147.35",  swaps: "15,062", vstar: "6.79", gh: "89.97",  rhf: "1.0193", cliff: "8/8 (100%)" },
+  { n: 28, d: 57, rec: "5/5 (100%)",   ms: "323.38",  swaps: "20,681", vstar: "7.76", gh: "98.17",  rhf: "1.0200", cliff: "4/6 (67%)" },
+  { n: 32, d: 65, rec: "4/4 (100%)",   ms: "505.15",  swaps: "26,708", vstar: "8.07", gh: "105.75", rhf: "1.0186", cliff: "3/5 (60%)" },
+  { n: 36, d: 73, rec: "3/3 (100%)",   ms: "870.52",  swaps: "33,442", vstar: "8.50", gh: "112.84", rhf: "1.0185", cliff: "0/4 (0%)" },
+  { n: 40, d: 81, rec: "3/3 (100%)",   ms: "1217.44", swaps: "39,944", vstar: "9.04", gh: "119.51", rhf: "1.0184", cliff: "0/4 (0%)" },
+];
+
+const tbody = document.getElementById("lllBenchTableBody");
+VERIFIED_LLL_ROWS.forEach(r => {
+  const cliffColor = r.cliff.includes("0%") ? "var(--rose)" : (r.cliff.includes("100%") ? "var(--emerald)" : "var(--amber)");
+  tbody.innerHTML += `
+    <tr class="border-b" style="border-color: var(--border);">
+      <td class="py-2 pr-3 font-bold">${r.n}</td>
+      <td class="py-2 pr-3 muted">${r.d}</td>
+      <td class="py-2 pr-3" style="color: var(--emerald);">${r.rec}</td>
+      <td class="py-2 pr-3" style="color: var(--amber);">${r.ms}</td>
+      <td class="py-2 pr-3 muted">${r.swaps}</td>
+      <td class="py-2 pr-3">${r.vstar} / ${r.gh}</td>
+      <td class="py-2 pr-3 font-semibold">${r.rhf}</td>
+      <td class="py-2 font-bold" style="color: ${cliffColor};">${r.cliff}</td>
+    </tr>`;
+});
+
+// ============================================================================
+// TAB 1A: Interactive 2D Lattice Canvas + Step-by-Step LLL
+// ============================================================================
+const canvas = document.getElementById("latticeCanvas");
+const ctx = canvas.getContext("2d");
+
+let b1 = [3, 4];
+let b2 = [5, 7];
+let dragging = null;
+let animTimer = null;
+let lllLogs = [];
+
+const ORIGIN_X = 110;
+const ORIGIN_Y = 345;
+const SCALE = 26;
+
+function worldToScreen(x, y) {
+  return [ORIGIN_X + x * SCALE, ORIGIN_Y - y * SCALE];
+}
+function screenToWorld(sx, sy) {
+  return [(sx - ORIGIN_X) / SCALE, (ORIGIN_Y - sy) / SCALE];
+}
+
+function getCssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function dot2(u, v) { return u[0]*v[0] + u[1]*v[1]; }
+function norm2(u) { return Math.hypot(u[0], u[1]); }
+function det2(u, v) { return Math.abs(u[0]*v[1] - u[1]*v[0]); }
+
+function addLllLog(msg) {
+  lllLogs.unshift(msg);
+  if (lllLogs.length > 20) lllLogs.pop();
+  document.getElementById("lllLog").innerHTML = lllLogs.map(m => `<div>${m}</div>`).join("");
+}
+
+function updateLatticeMetrics() {
+  const d = det2(b1, b2);
+  const n1 = norm2(b1), n2 = norm2(b2);
+  const cos = d === 0 ? 1 : Math.min(1, Math.max(-1, dot2(b1, b2) / (n1 * n2)));
+  const deg = Math.acos(Math.abs(cos)) * 180 / Math.PI;
+  const defect = d > 0 ? (n1 * n2) / d : Infinity;
+  const mu = n1 > 0 ? dot2(b2, b1) / dot2(b1, b1) : 0;
+
+  document.getElementById("mDet").textContent = d.toFixed(0);
+  document.getElementById("mAngle").textContent = deg.toFixed(2) + "°";
+  document.getElementById("mDefect").textContent = Number.isFinite(defect) ? defect.toFixed(2) + "×" : "∞";
+  document.getElementById("mMu").textContent = mu.toFixed(3);
+
+  const b2star = [b2[0] - mu * b1[0], b2[1] - mu * b1[1]];
+  const reduced = Math.abs(mu) <= 0.5001 && dot2(b2star, b2star) >= (0.99 - mu * mu) * dot2(b1, b1) - 1e-9;
+  const badge = document.getElementById("lllStatusBadge");
+  if (d === 0) {
+    badge.textContent = "Linearly Dependent (det=0)";
+    badge.style.background = getCssVar("--amber-soft");
+    badge.style.color = getCssVar("--amber");
+  } else if (reduced) {
+    badge.textContent = "LLL-Reduced ✓";
+    badge.style.background = getCssVar("--emerald-soft");
+    badge.style.color = getCssVar("--emerald");
+  } else {
+    badge.textContent = "Skewed Basis";
+    badge.style.background = getCssVar("--rose-soft");
+    badge.style.color = getCssVar("--rose");
+  }
+}
+
+function drawArrow(x1, y1, x2, y2, color, width, label) {
+  const head = 11;
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - head * Math.cos(ang - 0.35), y2 - head * Math.sin(ang - 0.35));
+  ctx.lineTo(x2 - head * Math.cos(ang + 0.35), y2 - head * Math.sin(ang + 0.35));
+  ctx.closePath();
+  ctx.fill();
+
+  // Drag handle ring
+  ctx.beginPath();
+  ctx.arc(x2, y2, 6.5, 0, Math.PI * 2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  if (label) {
+    ctx.font = "bold 12px ui-monospace, monospace";
+    ctx.fillStyle = color;
+    ctx.fillText(label, x2 + 10, y2 - 8);
+  }
+}
+
+function drawLattice() {
+  const bg = getCssVar("--canvas-bg");
+  const dotCol = getCssVar("--grid-dot");
+  const axisCol = getCssVar("--grid-axis");
+  const rose = getCssVar("--rose");
+  const amber = getCssVar("--amber");
+  const emerald = getCssVar("--emerald");
+  const accent = getCssVar("--accent");
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Subtle coordinate axes
+  ctx.strokeStyle = axisCol;
+  ctx.globalAlpha = 0.35;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, ORIGIN_Y); ctx.lineTo(canvas.width, ORIGIN_Y);
+  ctx.moveTo(ORIGIN_X, 0); ctx.lineTo(ORIGIN_X, canvas.height);
+  ctx.stroke();
+  ctx.globalAlpha = 1.0;
+
+  // Draw lattice points generated by integer combinations of b1, b2 (or Z^2 if det==1)
+  const d = det2(b1, b2);
+  ctx.fillStyle = dotCol;
+  if (d > 0) {
+    // Compute reduced basis silently to enumerate visible lattice points cleanly!
+    let r1 = [...b1], r2 = [...b2];
+    for (let it = 0; it < 40; it++) {
+      let mu = dot2(r2, r1) / dot2(r1, r1);
+      let q = Math.round(mu);
+      if (q !== 0) { r2 = [r2[0] - q * r1[0], r2[1] - q * r1[1]]; }
+      if (dot2(r2, r2) < dot2(r1, r1)) { [r1, r2] = [r2, r1]; } else break;
+    }
+    for (let i = -24; i <= 24; i++) {
+      for (let j = -24; j <= 24; j++) {
+        const px = i * r1[0] + j * r2[0];
+        const py = i * r1[1] + j * r2[1];
+        const [sx, sy] = worldToScreen(px, py);
+        if (sx >= 6 && sx <= canvas.width - 6 && sy >= 6 && sy <= canvas.height - 6) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  const [ox, oy] = worldToScreen(0, 0);
+  const [x1, y1] = worldToScreen(b1[0], b1[1]);
+  const [x2, y2] = worldToScreen(b2[0], b2[1]);
+  const [x12, y12] = worldToScreen(b1[0] + b2[0], b1[1] + b2[1]);
+
+  // Shaded fundamental parallelepiped
+  ctx.fillStyle = accent;
+  ctx.globalAlpha = 0.14;
+  ctx.beginPath();
+  ctx.moveTo(ox, oy); ctx.lineTo(x1, y1); ctx.lineTo(x12, y12); ctx.lineTo(x2, y2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalAlpha = 0.55;
+  ctx.strokeStyle = accent;
+  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1.0;
+
+  // Gram-Schmidt orthogonal component b2*
+  if (dot2(b1, b1) > 0) {
+    const mu = dot2(b2, b1) / dot2(b1, b1);
+    const b2s = [b2[0] - mu * b1[0], b2[1] - mu * b1[1]];
+    const [sx, sy] = worldToScreen(b2s[0], b2s[1]);
+    ctx.strokeStyle = emerald;
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy); ctx.lineTo(sx, sy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Basis vectors
+  drawArrow(ox, oy, x1, y1, rose, 3.0, `b₁=(${b1[0]},${b1[1]})`);
+  drawArrow(ox, oy, x2, y2, amber, 3.0, `b₂=(${b2[0]},${b2[1]})`);
+  updateLatticeMetrics();
+}
+
+function stepLLL2D() {
+  if (det2(b1, b2) === 0) return false;
+  const n1sq = dot2(b1, b1);
+  const mu = dot2(b2, b1) / n1sq;
+  if (Math.abs(mu) > 0.5) {
+    const q = Math.round(mu);
+    const old = [...b2];
+    b2 = [b2[0] - q * b1[0], b2[1] - q * b1[1]];
+    addLllLog(`SIZE-REDUCE: q=round(${mu.toFixed(3)})=${q} → b₂ = (${old}) - ${q}·(${b1}) = (${b2})`);
+    drawLattice();
+    return true;
+  }
+  const b2star = [b2[0] - mu * b1[0], b2[1] - mu * b1[1]];
+  if (dot2(b2star, b2star) < (0.99 - mu * mu) * n1sq - 1e-9) {
+    [b1, b2] = [b2, b1];
+    addLllLog(`LOVÁSZ SWAP: ||b₂*||² < (0.99 - μ²)||b₁||² → swap(b₁, b₂) → b₁=(${b1}), b₂=(${b2})`);
+    drawLattice();
+    return true;
+  }
+  addLllLog(`DONE: Basis is LLL-reduced (|μ|=${Math.abs(mu).toFixed(3)} ≤ 0.5, Lovász satisfied).`);
+  drawLattice();
+  return false;
+}
+
+document.getElementById("btnStepLLL").addEventListener("click", () => {
+  if (animTimer) { clearInterval(animTimer); animTimer = null; }
+  stepLLL2D();
+});
+document.getElementById("btnAnimLLL").addEventListener("click", () => {
+  if (animTimer) { clearInterval(animTimer); animTimer = null; }
+  animTimer = setInterval(() => {
+    if (!stepLLL2D()) { clearInterval(animTimer); animTimer = null; }
+  }, 420);
+});
+
+function setBasis2D(v1, v2, label) {
+  if (animTimer) { clearInterval(animTimer); animTimer = null; }
+  b1 = [...v1]; b2 = [...v2];
+  lllLogs = [];
+  addLllLog(`INIT ${label}: b₁=(${b1}), b₂=(${b2}), |det|=${det2(b1, b2)}`);
+  drawLattice();
+}
+document.getElementById("btnPreset1").addEventListener("click", () => setBasis2D([3, 4], [5, 7], "Skew"));
+document.getElementById("btnPreset2").addEventListener("click", () => setBasis2D([5, 8], [8, 13], "Fibonacci"));
+document.getElementById("btnPreset3").addEventListener("click", () => {
+  // Build random unimodular shear on Z^2 within visible bounds
+  let v1 = [1, 0], v2 = [0, 1];
+  const ops = [
+    () => { v1 = [v1[0] + v2[0], v1[1] + v2[1]]; },
+    () => { v2 = [v2[0] + v1[0], v2[1] + v1[1]]; },
+  ];
+  for (let i = 0; i < 6; i++) {
+    const pick = Math.random() < 0.5 ? 0 : 1;
+    const cand1 = pick === 0 ? [v1[0] + v2[0], v1[1] + v2[1]] : v1;
+    const cand2 = pick === 1 ? [v2[0] + v1[0], v2[1] + v1[1]] : v2;
+    if (Math.max(cand1[0], cand2[0]) <= 18 && Math.max(cand1[1], cand2[1]) <= 12) {
+      v1 = cand1; v2 = cand2;
+    }
+  }
+  setBasis2D(v1, v2, "Random Unimodular");
+});
+
+function getCanvasCoords(evt) {
+  const rect = canvas.getBoundingClientRect();
+  const cx = (evt.touches ? evt.touches[0].clientX : evt.clientX) - rect.left;
+  const cy = (evt.touches ? evt.touches[0].clientY : evt.clientY) - rect.top;
+  return [cx * (canvas.width / rect.width), cy * (canvas.height / rect.height)];
+}
+function onPointerDown(evt) {
+  const [sx, sy] = getCanvasCoords(evt);
+  const [x1, y1] = worldToScreen(b1[0], b1[1]);
+  const [x2, y2] = worldToScreen(b2[0], b2[1]);
+  const d1 = Math.hypot(sx - x1, sy - y1);
+  const d2 = Math.hypot(sx - x2, sy - y2);
+  if (d1 < 22 && d1 <= d2) dragging = 1;
+  else if (d2 < 22) dragging = 2;
+}
+function onPointerMove(evt) {
+  if (!dragging) return;
+  evt.preventDefault();
+  const [sx, sy] = getCanvasCoords(evt);
+  const [wx, wy] = screenToWorld(sx, sy);
+  const ix = Math.max(-3, Math.min(20, Math.round(wx)));
+  const iy = Math.max(-2, Math.min(12, Math.round(wy)));
+  if (ix === 0 && iy === 0) return;
+  if (dragging === 1) b1 = [ix, iy];
+  else b2 = [ix, iy];
+  drawLattice();
+}
+function onPointerUp() {
+  if (dragging) {
+    addLllLog(`DRAG: b₁=(${b1}), b₂=(${b2}), |det|=${det2(b1, b2)}`);
+    dragging = null;
+  }
+}
+canvas.addEventListener("mousedown", onPointerDown);
+window.addEventListener("mousemove", onPointerMove);
+window.addEventListener("mouseup", onPointerUp);
+canvas.addEventListener("touchstart", onPointerDown, { passive: false });
+window.addEventListener("touchmove", onPointerMove, { passive: false });
+window.addEventListener("touchend", onPointerUp);
+
+// ============================================================================
+// TAB 1B: Live Browser LLL + Kannan Embedding Toy-LWE Cracker
+// ============================================================================
+const Q_MOD = 3329;
+
+function lllReduceJS(B, delta = 0.99) {
+  const d = B.length;
+  const cols = B[0].length;
+  const Bstar = Array.from({ length: d }, () => new Float64Array(cols));
+  const mu = Array.from({ length: d }, () => new Float64Array(d));
+  const Bnorm2 = new Float64Array(d);
+
+  function computeGsoRow(i) {
+    for (let c = 0; c < cols; c++) Bstar[i][c] = B[i][c];
+    for (let j = 0; j < i; j++) {
+      let dot = 0;
+      for (let c = 0; c < cols; c++) dot += B[i][c] * Bstar[j][c];
+      const mij = Bnorm2[j] > 1e-12 ? dot / Bnorm2[j] : 0;
+      mu[i][j] = mij;
+      for (let c = 0; c < cols; c++) Bstar[i][c] -= mij * Bstar[j][c];
+    }
+    let n2 = 0;
+    for (let c = 0; c < cols; c++) n2 += Bstar[i][c] * Bstar[i][c];
+    Bnorm2[i] = n2;
+  }
+
+  const t0 = performance.now();
+  computeGsoRow(0);
+  let k = 1, swaps = 0;
+  while (k < d) {
+    computeGsoRow(k);
+    let mod = false;
+    for (let j = k - 1; j >= 0; j--) {
+      if (Math.abs(mu[k][j]) > 0.5) {
+        const q = Math.round(mu[k][j]);
+        if (q !== 0) {
+          for (let c = 0; c < cols; c++) B[k][c] -= q * B[j][c];
+          for (let l = 0; l < j; l++) mu[k][l] -= q * mu[j][l];
+          mu[k][j] -= q;
+          mod = true;
+        }
+      }
+    }
+    if (mod) computeGsoRow(k);
+    if (Bnorm2[k] >= (delta - mu[k][k - 1] * mu[k][k - 1]) * Bnorm2[k - 1]) {
+      k++;
+    } else {
+      const tmp = B[k]; B[k] = B[k - 1]; B[k - 1] = tmp;
+      swaps++;
+      if (k === 1) computeGsoRow(0);
+      else k--;
+    }
+  }
+  const ms = performance.now() - t0;
+  let b0n = 0;
+  for (let c = 0; c < cols; c++) b0n += B[0][c] * B[0][c];
+  return { ms, swaps, b0Norm: Math.sqrt(b0n) };
+}
+
+function sampleCbd2JS() {
+  const r = Math.floor(Math.random() * 16);
+  return ((r & 1) + ((r >> 1) & 1)) - (((r >> 2) & 1) + ((r >> 3) & 1));
+}
+function sampleGaussJS(sigma) {
+  const u1 = Math.max(1e-9, Math.random());
+  const u2 = Math.random();
+  return Math.round(sigma * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2));
+}
+
+const dimSlider = document.getElementById("lweDimSlider");
+dimSlider.addEventListener("input", () => {
+  const n = Number(dimSlider.value);
+  document.getElementById("lweDimLabel").textContent = `n = ${n} (d = ${2 * n + 1})`;
+});
+
+function runToyLweCrack() {
+  const n = Number(dimSlider.value);
+  const m = n;
+  const d = m + n + 1;
+  const mode = document.getElementById("lweNoiseSelect").value;
+  const useGauss = mode === "gauss75";
+  const M = useGauss ? 8 : 1;
+
+  const sTrue = Array.from({ length: n }, () => useGauss ? sampleGaussJS(7.5) : sampleCbd2JS());
+  const eTrue = Array.from({ length: m }, () => useGauss ? sampleGaussJS(7.5) : sampleCbd2JS());
+  const A = Array.from({ length: m }, () => Array.from({ length: n }, () => Math.floor(Math.random() * Q_MOD)));
+  const b = new Array(m).fill(0);
+  for (let i = 0; i < m; i++) {
+    let acc = eTrue[i];
+    for (let j = 0; j < n; j++) acc += A[i][j] * sTrue[j];
+    b[i] = ((acc % Q_MOD) + Q_MOD) % Q_MOD;
+  }
+
+  // Kannan / Bai-Galbraith embedding basis
+  const B = Array.from({ length: d }, () => new Array(d).fill(0));
+  for (let i = 0; i < m; i++) B[i][i] = Q_MOD;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < m; i++) B[m + j][i] = ((-A[i][j]) % Q_MOD + Q_MOD) % Q_MOD;
+    B[m + j][m + j] = 1;
+  }
+  for (let i = 0; i < m; i++) B[m + n][i] = b[i];
+  B[m + n][m + n] = M;
+
+  const st = lllReduceJS(B, 0.99);
+  const detRoot = Math.exp((m * Math.log(Q_MOD) + Math.log(M)) / d);
+  const gh = Math.sqrt(d / (2 * Math.PI * Math.E)) * detRoot;
+
+  let recovered = null;
+  for (const row of B) {
+    if (row[d - 1] === M || row[d - 1] === -M) {
+      const sign = row[d - 1] === M ? 1 : -1;
+      const cand = [];
+      let ok = true;
+      for (let j = 0; j < n; j++) {
+        const val = sign * row[m + j];
+        cand.push(val);
+        if (val !== sTrue[j]) ok = false;
+      }
+      if (ok) { recovered = cand; break; }
+      if (!recovered) recovered = cand;
+    }
+  }
+  if (!recovered) recovered = B[0].slice(m, m + n);
+  const exactMatch = recovered.every((v, i) => v === sTrue[i]);
+
+  document.getElementById("lweTime").textContent = st.ms.toFixed(2) + " ms";
+  document.getElementById("lweSwaps").textContent = st.swaps.toLocaleString();
+  document.getElementById("lweRatio").textContent = `${st.b0Norm.toFixed(1)} / ${gh.toFixed(1)}`;
+
+  const badge = document.getElementById("lweBadge");
+  if (exactMatch) {
+    badge.textContent = "KEY CRACKED (100% EXACT)";
+    badge.style.background = getCssVar("--emerald-soft");
+    badge.style.color = getCssVar("--emerald");
+  } else {
+    badge.textContent = "LLL FAILED (NOISE WALL)";
+    badge.style.background = getCssVar("--rose-soft");
+    badge.style.color = getCssVar("--rose");
+  }
+
+  document.getElementById("lweTrueSecret").innerHTML = sTrue.map(v =>
+    `<span class="px-1.5 py-0.5 rounded border" style="border-color: var(--border); background: var(--surface);">${v}</span>`
+  ).join("");
+  document.getElementById("lweRecSecret").innerHTML = recovered.map((v, i) => {
+    const hit = v === sTrue[i];
+    const col = hit ? "var(--emerald)" : "var(--rose)";
+    const bg = hit ? "var(--emerald-soft)" : "var(--rose-soft)";
+    return `<span class="px-1.5 py-0.5 rounded border font-bold" style="border-color: ${col}; background: ${bg}; color: ${col};">${v}</span>`;
+  }).join("");
+}
+document.getElementById("btnCrackLWE").addEventListener("click", runToyLweCrack);
+
+// ============================================================================
+// TAB 2: Complete Real FIPS 202 Keccak-f[1600] + FIPS 203 ML-KEM-768 in JS
+// ============================================================================
+const KECCAK_RC_BI = [
+  0x0000000000000001n, 0x0000000000008082n, 0x800000000000808an,
+  0x8000000080008000n, 0x000000000000808bn, 0x0000000080000001n,
+  0x8000000080008081n, 0x8000000000008009n, 0x000000000000008an,
+  0x0000000000000088n, 0x0000000080008009n, 0x000000008000000an,
+  0x000000008000808bn, 0x800000000000008bn, 0x8000000000008089n,
+  0x8000000000008003n, 0x8000000000008002n, 0x8000000000000080n,
+  0x000000000000800an, 0x800000008000000an, 0x8000000080008081n,
+  0x8000000000008080n, 0x0000000080000001n, 0x8000000080008008n
+];
+const MASK64 = 0xFFFFFFFFFFFFFFFFn;
+function rotl64(x, n) {
+  if (n === 0) return x;
+  const bn = BigInt(n);
+  return ((x << bn) | (x >> (64n - bn))) & MASK64;
+}
+function keccakF1600(A) {
+  const C = new Array(5), D = new Array(5), T = new Array(5);
+  for (let ir = 0; ir < 24; ir++) {
+    for (let x = 0; x < 5; x++) C[x] = A[x] ^ A[x + 5] ^ A[x + 10] ^ A[x + 15] ^ A[x + 20];
+    for (let x = 0; x < 5; x++) D[x] = C[(x + 4) % 5] ^ rotl64(C[(x + 1) % 5], 1);
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) A[x + 5 * y] ^= D[x];
+    let cur = A[1], x = 1, y = 0;
+    for (let t = 0; t < 24; t++) {
+      const nx = y, ny = (2 * x + 3 * y) % 5;
+      const tmp = A[nx + 5 * ny];
+      A[nx + 5 * ny] = rotl64(cur, ((t + 1) * (t + 2) / 2) % 64);
+      cur = tmp; x = nx; y = ny;
+    }
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 5; c++) T[c] = A[c + 5 * r];
+      for (let c = 0; c < 5; c++) A[c + 5 * r] = T[c] ^ ((~T[(c + 1) % 5] & MASK64) & T[(c + 2) % 5]);
+    }
+    A[0] ^= KECCAK_RC_BI[ir];
+  }
+}
+class KeccakSpongeJS {
+  constructor(rate, domain) {
+    this.rate = rate; this.domain = domain;
+    this.state = new Array(25).fill(0n);
+    this.pos = 0; this.finalized = false;
+  }
+  xorByte(idx, b) { this.state[idx >> 3] ^= (BigInt(b) << BigInt((idx & 7) * 8)); }
+  getByte(idx) { return Number((this.state[idx >> 3] >> BigInt((idx & 7) * 8)) & 0xFFn); }
+  absorb(bytes) {
+    for (let i = 0; i < bytes.length; i++) {
+      this.xorByte(this.pos++, bytes[i]);
+      if (this.pos === this.rate) { keccakF1600(this.state); this.pos = 0; }
+    }
+  }
+  finalize() {
+    if (this.finalized) return;
+    this.xorByte(this.pos, this.domain);
+    this.xorByte(this.rate - 1, 0x80);
+    keccakF1600(this.state);
+    this.pos = 0; this.finalized = true;
+  }
+  squeeze(len) {
+    if (!this.finalized) this.finalize();
+    const out = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      if (this.pos === this.rate) { keccakF1600(this.state); this.pos = 0; }
+      out[i] = this.getByte(this.pos++);
+    }
+    return out;
+  }
+}
+function sha3_256(bytes) { const s = new KeccakSpongeJS(136, 0x06); s.absorb(bytes); return s.squeeze(32); }
+function sha3_512(bytes) { const s = new KeccakSpongeJS(72, 0x06); s.absorb(bytes); return s.squeeze(64); }
+function shake256(bytes, len) { const s = new KeccakSpongeJS(136, 0x1F); s.absorb(bytes); return s.squeeze(len); }
+function toHex(u8) { return Array.from(u8).map(b => b.toString(16).padStart(2, "0")).join(""); }
+
+// FIPS 203 Arithmetic & NTT (n = 256, q = 3329, k = 3)
+function powMod(base, exp, mod) {
+  let r = 1, b = base % mod, e = exp;
+  while (e > 0) { if (e & 1) r = (r * b) % mod; b = (b * b) % mod; e >>= 1; }
+  return r;
+}
+function bitrev7(x) { let r = 0; for (let i = 0; i < 7; i++) r = (r << 1) | ((x >> i) & 1); return r; }
+const ZETAS_256 = Array.from({ length: 128 }, (_, i) => powMod(17, bitrev7(i), Q_MOD));
+const BASE_GAMMAS_256 = Array.from({ length: 128 }, (_, i) => powMod(17, 2 * bitrev7(i) + 1, Q_MOD));
+
+function ntt256(fIn) {
+  const f = Uint16Array.from(fIn);
+  let i = 1;
+  for (let len = 128; len >= 2; len >>= 1) {
+    for (let start = 0; start < 256; start += 2 * len) {
+      const z = ZETAS_256[i++];
+      for (let j = start; j < start + len; j++) {
+        const t = (z * f[j + len]) % Q_MOD;
+        f[j + len] = (f[j] + Q_MOD - t) % Q_MOD;
+        f[j] = (f[j] + t) % Q_MOD;
+      }
+    }
+  }
+  return f;
+}
+function invNtt256(fIn) {
+  const f = Uint16Array.from(fIn);
+  let i = 127;
+  for (let len = 2; len <= 128; len <<= 1) {
+    for (let start = 0; start < 256; start += 2 * len) {
+      const z = ZETAS_256[i--];
+      for (let j = start; j < start + len; j++) {
+        const t = f[j];
+        f[j] = (t + f[j + len]) % Q_MOD;
+        f[j + len] = (z * ((f[j + len] + Q_MOD - t) % Q_MOD)) % Q_MOD;
+      }
+    }
+  }
+  for (let j = 0; j < 256; j++) f[j] = (f[j] * 3303) % Q_MOD;
+  return f;
+}
+function mulNtts256(f, g) {
+  const h = new Uint16Array(256);
+  for (let i = 0; i < 128; i++) {
+    const a0 = f[2*i], a1 = f[2*i+1], b0 = g[2*i], b1 = g[2*i+1], gam = BASE_GAMMAS_256[i];
+    h[2*i] = (a0 * b0 + ((a1 * b1) % Q_MOD) * gam) % Q_MOD;
+    h[2*i+1] = (a0 * b1 + a1 * b0) % Q_MOD;
+  }
+  return h;
+}
+function polyAdd(a, b) { const r = new Uint16Array(256); for (let i = 0; i < 256; i++) r[i] = (a[i] + b[i]) % Q_MOD; return r; }
+function polySub(a, b) { const r = new Uint16Array(256); for (let i = 0; i < 256; i++) r[i] = (a[i] + Q_MOD - b[i]) % Q_MOD; return r; }
+function compressD(x, d) { return Math.floor(((x * (1 << (d + 1))) + Q_MOD) / (2 * Q_MOD)) & ((1 << d) - 1); }
+function decompressD(y, d) { return (y * Q_MOD + (1 << (d - 1))) >> d; }
+
+function byteEncode(f, d) {
+  const out = new Uint8Array(32 * d);
+  let buf = 0, cnt = 0, idx = 0, mask = (1 << d) - 1;
+  for (let i = 0; i < 256; i++) {
+    buf |= (f[i] & mask) << cnt; cnt += d;
+    while (cnt >= 8) { out[idx++] = buf & 0xFF; buf >>= 8; cnt -= 8; }
+  }
+  return out;
+}
+function byteDecode(bytes, d, offset = 0) {
+  const f = new Uint16Array(256);
+  let buf = 0, cnt = 0, idx = offset, mask = (1 << d) - 1;
+  for (let i = 0; i < 256; i++) {
+    while (cnt < d) { buf |= bytes[idx++] << cnt; cnt += 8; }
+    const v = buf & mask; buf >>= d; cnt -= d;
+    f[i] = d === 12 ? (v % Q_MOD) : v;
+  }
+  return f;
+}
+function sampleNttJS(rho, j, i) {
+  const sp = new KeccakSpongeJS(168, 0x1F);
+  sp.absorb(rho); sp.absorb(new Uint8Array([j, i]));
+  const a = new Uint16Array(256);
+  let cnt = 0;
+  while (cnt < 256) {
+    const b = sp.squeeze(3);
+    const d1 = b[0] | ((b[1] & 0x0F) << 8);
+    const d2 = (b[1] >> 4) | (b[2] << 4);
+    if (d1 < Q_MOD) a[cnt++] = d1;
+    if (d2 < Q_MOD && cnt < 256) a[cnt++] = d2;
+  }
+  return a;
+}
+function sampleCbd2Poly(sigma, nonce) {
+  const inp = new Uint8Array(33); inp.set(sigma); inp[32] = nonce;
+  const bytes = shake256(inp, 128);
+  const f = new Uint16Array(256);
+  for (let i = 0; i < 128; i++) {
+    const b = bytes[i];
+    const x0 = (b & 1) + ((b >> 1) & 1), y0 = ((b >> 2) & 1) + ((b >> 3) & 1);
+    const x1 = ((b >> 4) & 1) + ((b >> 5) & 1), y1 = ((b >> 6) & 1) + ((b >> 7) & 1);
+    f[2*i] = (x0 - y0 + Q_MOD) % Q_MOD;
+    f[2*i+1] = (x1 - y1 + Q_MOD) % Q_MOD;
+  }
+  return f;
+}
+function concatU8(...arrs) {
+  const tot = arrs.reduce((s, a) => s + a.length, 0);
+  const out = new Uint8Array(tot);
+  let off = 0;
+  for (const a of arrs) { out.set(a, off); off += a.length; }
+  return out;
+}
+
+function mlkemKeyGen(d, z) {
+  const gOut = sha3_512(concatU8(d, new Uint8Array([3])));
+  const rho = gOut.slice(0, 32), sigma = gOut.slice(32, 64);
+  const A = Array.from({ length: 3 }, (_, i) => Array.from({ length: 3 }, (_, j) => sampleNttJS(rho, j, i)));
+  let n = 0;
+  const s = [0,1,2].map(() => ntt256(sampleCbd2Poly(sigma, n++)));
+  const e = [0,1,2].map(() => ntt256(sampleCbd2Poly(sigma, n++)));
+  const t = [0,1,2].map(i => {
+    let acc = new Uint16Array(256);
+    for (let j = 0; j < 3; j++) acc = polyAdd(acc, mulNtts256(A[i][j], s[j]));
+    return polyAdd(acc, e[i]);
+  });
+  const ek = concatU8(byteEncode(t[0], 12), byteEncode(t[1], 12), byteEncode(t[2], 12), rho);
+  const dkPke = concatU8(byteEncode(s[0], 12), byteEncode(s[1], 12), byteEncode(s[2], 12));
+  const dk = concatU8(dkPke, ek, sha3_256(ek), z);
+  return { ek, dk };
+}
+function kpkeEncryptJS(ek, m, r) {
+  const t = [0,1,2].map(i => byteDecode(ek, 12, 384 * i));
+  const rho = ek.slice(1152, 1184);
+  const A = Array.from({ length: 3 }, (_, i) => Array.from({ length: 3 }, (_, j) => sampleNttJS(rho, j, i)));
+  let n = 0;
+  const y = [0,1,2].map(() => ntt256(sampleCbd2Poly(r, n++)));
+  const e1 = [0,1,2].map(() => sampleCbd2Poly(r, n++));
+  const e2 = sampleCbd2Poly(r, n++);
+  const u = [0,1,2].map(i => {
+    let acc = new Uint16Array(256);
+    for (let j = 0; j < 3; j++) acc = polyAdd(acc, mulNtts256(A[j][i], y[j]));
+    return polyAdd(invNtt256(acc), e1[i]);
+  });
+  const mBits = byteDecode(m, 1, 0);
+  const mu = Uint16Array.from(mBits, b => decompressD(b, 1));
+  let accV = new Uint16Array(256);
+  for (let j = 0; j < 3; j++) accV = polyAdd(accV, mulNtts256(t[j], y[j]));
+  const v = polyAdd(polyAdd(invNtt256(accV), e2), mu);
+  const c1 = u.map(p => byteEncode(Uint16Array.from(p, x => compressD(x, 10)), 10));
+  const c2 = byteEncode(Uint16Array.from(v, x => compressD(x, 4)), 4);
+  return concatU8(...c1, c2);
+}
+function kpkeDecryptJS(dkPke, c) {
+  const u = [0,1,2].map(i => Uint16Array.from(byteDecode(c, 10, 320 * i), x => decompressD(x, 10)));
+  const s = [0,1,2].map(i => byteDecode(dkPke, 12, 384 * i));
+  const v = Uint16Array.from(byteDecode(c, 4, 960), x => decompressD(x, 4));
+  let acc = new Uint16Array(256);
+  for (let i = 0; i < 3; i++) acc = polyAdd(acc, mulNtts256(s[i], ntt256(u[i])));
+  const w = polySub(v, invNtt256(acc));
+  return byteEncode(Uint16Array.from(w, x => compressD(x, 1)), 1);
+}
+function mlkemEncaps(ek, m) {
+  const kr = sha3_512(concatU8(m, sha3_256(ek)));
+  return { ss: kr.slice(0, 32), ct: kpkeEncryptJS(ek, m, kr.slice(32, 64)) };
+}
+function mlkemDecaps(dk, c) {
+  const dkPke = dk.slice(0, 1152), ek = dk.slice(1152, 2336), h = dk.slice(2336, 2368), z = dk.slice(2368, 2400);
+  const mP = kpkeDecryptJS(dkPke, c);
+  const krP = sha3_512(concatU8(mP, h));
+  const kBar = shake256(concatU8(z, c), 32);
+  const cP = kpkeEncryptJS(ek, mP, krP.slice(32, 64));
+  let diff = 0;
+  for (let i = 0; i < 1088; i++) diff |= (c[i] ^ cP[i]);
+  return { ss: diff === 0 ? krP.slice(0, 32) : kBar, matched: diff === 0 };
+}
+
+// Self-verify JS Keccak against official NIST SHA3-256("")
+const sha3Check = toHex(sha3_256(new Uint8Array(0))) === "a7ffc6f8bf1ed76651c14756a061d662f580ff4de43b49fa82d80a4b80f8434a";
+document.getElementById("keccakSelfCheck").textContent = sha3Check ? "FIPS 202 SHA3-256 Verified ✓" : "SHA3 Error";
+
+// Interactive ML-KEM-768 CCA2 Demo State
+let kemState = { ek: null, dk: null, ssOrig: null, ctOrig: null, ctCur: null };
+
+function rand32() {
+  const a = new Uint8Array(32);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+  else for (let i = 0; i < 32; i++) a[i] = Math.floor(Math.random() * 256);
+  return a;
+}
+
+function renderCtGrid() {
+  const grid = document.getElementById("ctGrid");
+  let flippedBytes = 0;
+  for (let i = 0; i < 1088; i++) if (kemState.ctCur[i] !== kemState.ctOrig[i]) flippedBytes++;
+  document.getElementById("tamperSummary").textContent = `${flippedBytes} byte(s) altered (of 1088 B)`;
+
+  grid.innerHTML = "";
+  for (let i = 0; i < 64; i++) {
+    const btn = document.createElement("button");
+    const altered = kemState.ctCur[i] !== kemState.ctOrig[i];
+    btn.className = "ct-byte" + (altered ? " tampered" : "");
+    btn.textContent = kemState.ctCur[i].toString(16).padStart(2, "0");
+    btn.title = `Byte #${i} — click to flip bit 0 (XOR 0x01)`;
+    btn.addEventListener("click", () => {
+      kemState.ctCur[i] ^= 0x01;
+      renderCtGrid();
+      runDecapsView();
+    });
+    grid.appendChild(btn);
+  }
+}
+
+function runDecapsView() {
+  const t0 = performance.now();
+  const res = mlkemDecaps(kemState.dk, kemState.ctCur);
+  const ms = performance.now() - t0;
+
+  document.getElementById("ssAlice").textContent = toHex(kemState.ssOrig);
+  document.getElementById("ssBob").textContent = toHex(res.ss);
+  document.getElementById("ccaTiming").textContent = `Decaps: ${ms.toFixed(1)} ms (JS)`;
+
+  const card = document.getElementById("ccaStatusCard");
+  const head = document.getElementById("ccaHeadline");
+  const fo = document.getElementById("foCheck");
+  if (res.matched) {
+    card.style.borderLeftColor = getCssVar("--emerald");
+    head.style.color = getCssVar("--emerald");
+    head.textContent = "VALID CIPHERTEXT — Exact 32-Byte Shared Secret Match ✓";
+    fo.style.color = getCssVar("--emerald");
+    fo.textContent = "TRUE (c == c') → Released K'";
+  } else {
+    card.style.borderLeftColor = getCssVar("--amber");
+    head.style.color = getCssVar("--amber");
+    head.textContent = "TAMPER CAUGHT SILENTLY — Fujisaki-Okamoto Implicit Rejection!";
+    fo.style.color = getCssVar("--rose");
+    fo.textContent = "FALSE (c ≠ c') → Returned deterministic pseudorandom K̄ = SHAKE256(z || c)";
+  }
+}
+
+function runKemDemo(deterministic = false) {
+  let d, z, m;
+  if (deterministic) {
+    d = Uint8Array.from({ length: 32 }, (_, i) => i);
+    z = Uint8Array.from({ length: 32 }, (_, i) => 32 + i);
+    m = Uint8Array.from({ length: 32 }, (_, i) => 64 + i);
+  } else {
+    d = rand32(); z = rand32(); m = rand32();
+  }
+  const { ek, dk } = mlkemKeyGen(d, z);
+  const { ss, ct } = mlkemEncaps(ek, m);
+  kemState = { ek, dk, ssOrig: ss, ctOrig: ct, ctCur: Uint8Array.from(ct) };
+  renderCtGrid();
+  runDecapsView();
+}
+
+document.getElementById("btnKemRun").addEventListener("click", () => runKemDemo(false));
+document.getElementById("btnFlipRandom").addEventListener("click", () => {
+  const idx = Math.floor(Math.random() * 64);
+  kemState.ctCur[idx] ^= (1 << Math.floor(Math.random() * 8));
+  renderCtGrid();
+  runDecapsView();
+});
+document.getElementById("btnRestoreCt").addEventListener("click", () => {
+  kemState.ctCur = Uint8Array.from(kemState.ctOrig);
+  renderCtGrid();
+  runDecapsView();
+});
+document.getElementById("btnDecapsAgain").addEventListener("click", runDecapsView);
+
+// ============================================================================
+// TAB 2A: Interactive Z_3329 16-Coeff NTT Butterfly SVG Visualizer
+// ============================================================================
+// Primitive 16th root of unity mod 3329: psi = 17^16 mod 3329 (since 17^128 = -1, psi^8 = -1)
+const PSI16 = powMod(17, 16, Q_MOD);
+function bitrev3(x) { return ((x & 1) << 2) | (x & 2) | ((x >> 2) & 1); }
+const ZETAS16 = Array.from({ length: 8 }, (_, i) => powMod(PSI16, bitrev3(i), Q_MOD));
+const GAMMAS16 = Array.from({ length: 8 }, (_, i) => powMod(PSI16, 2 * bitrev3(i) + 1, Q_MOD));
+const INV8_MOD = powMod(8, Q_MOD - 2, Q_MOD);
+
+let nttStageActive = 0;
+let nttStagesData = [];
+
+function computeNtt16WithTrace(fIn) {
+  const f = Array.from(fIn);
+  const stages = [f.slice()];
+  let zi = 1;
+  for (let len = 8; len >= 2; len >>= 1) {
+    for (let start = 0; start < 16; start += 2 * len) {
+      const z = ZETAS16[zi++];
+      for (let j = start; j < start + len; j++) {
+        const t = (z * f[j + len]) % Q_MOD;
+        f[j + len] = (f[j] + Q_MOD - t) % Q_MOD;
+        f[j] = (f[j] + t) % Q_MOD;
+      }
+    }
+    stages.push(f.slice());
+  }
+  return stages;
+}
+function invNtt16(fIn) {
+  const f = Array.from(fIn);
+  let zi = 7;
+  for (let len = 2; len <= 8; len <<= 1) {
+    for (let start = 0; start < 16; start += 2 * len) {
+      const z = ZETAS16[zi--];
+      for (let j = start; j < start + len; j++) {
+        const t = f[j];
+        f[j] = (t + f[j + len]) % Q_MOD;
+        f[j + len] = (z * ((f[j + len] + Q_MOD - t) % Q_MOD)) % Q_MOD;
+      }
+    }
+  }
+  return f.map(v => (v * INV8_MOD) % Q_MOD);
+}
+function mulNtt16(a, b) {
+  const h = new Array(16).fill(0);
+  for (let i = 0; i < 8; i++) {
+    const a0 = a[2*i], a1 = a[2*i+1], b0 = b[2*i], b1 = b[2*i+1], g = GAMMAS16[i];
+    h[2*i] = (a0 * b0 + ((a1 * b1) % Q_MOD) * g) % Q_MOD;
+    h[2*i+1] = (a0 * b1 + a1 * b0) % Q_MOD;
+  }
+  return h;
+}
+function schoolbook16(a, b) {
+  const r = new Array(16).fill(0);
+  for (let i = 0; i < 16; i++) {
+    for (let j = 0; j < 16; j++) {
+      const p = (a[i] * b[j]) % Q_MOD;
+      if (i + j < 16) r[i + j] = (r[i + j] + p) % Q_MOD;
+      else r[i + j - 16] = (r[i + j - 16] + Q_MOD - p) % Q_MOD;
+    }
+  }
+  return r;
+}
+
+function initNttVisualizer() {
+  const a = Array.from({ length: 16 }, () => Math.floor(Math.random() * Q_MOD));
+  const b = Array.from({ length: 16 }, () => Math.floor(Math.random() * Q_MOD));
+  const traceA = computeNtt16WithTrace(a);
+  const traceB = computeNtt16WithTrace(b);
+  const prodNtt = mulNtt16(traceA[3], traceB[3]);
+  const fast = invNtt16(prodNtt);
+  const ref = schoolbook16(a, b);
+  const ok = fast.every((v, i) => v === ref[i]);
+  nttStagesData = [...traceA, prodNtt];
+
+  document.getElementById("ntt16Verify").innerHTML =
+    `<span style="color: ${ok ? "var(--emerald)" : "var(--rose)"}; font-weight: 700;">${ok ? "EXACT MATCH (0 errors)" : "MISMATCH"}</span><br>` +
+    `NTT⁻¹(NTT(f)∘NTT(g))[0..5] = [${fast.slice(0, 6).join(", ")}, ...] (mod 3329)`;
+  renderNttSvg();
+}
+
+function renderNttSvg() {
+  const svg = document.getElementById("nttSvg");
+  if (!nttStagesData.length) return;
+  const cols = [70, 270, 470, 670, 845];
+  const titles = ["Input f[0..15]", "Stage 0 (len=8)", "Stage 1 (len=4)", "Stage 2 (len=2, NTT)", "BaseCaseMul (f̂∘ĝ)"];
+  const textCol = getCssVar("--text");
+  const mutedCol = getCssVar("--muted");
+  const borderCol = getCssVar("--border");
+  const accent = getCssVar("--accent");
+  const amber = getCssVar("--amber");
+  const emerald = getCssVar("--emerald");
+
+  let html = "";
+  titles.forEach((t, c) => {
+    const active = c === nttStageActive + 1;
+    html += `<text x="${cols[c]}" y="18" text-anchor="middle" fill="${active ? accent : mutedCol}" font-size="11" font-family="ui-monospace,monospace" font-weight="700">${t}</text>`;
+  });
+
+  // Draw butterfly wires between stage s -> s+1
+  const lens = [8, 4, 2];
+  let zi = 1;
+  for (let s = 0; s < 3; s++) {
+    const len = lens[s];
+    const isAct = s === nttStageActive;
+    const x1 = cols[s] + 24, x2 = cols[s + 1] - 24;
+    for (let start = 0; start < 16; start += 2 * len) {
+      const z = ZETAS16[zi++];
+      for (let j = start; j < start + len; j++) {
+        const yA = 36 + j * 17;
+        const yB = 36 + (j + len) * 17;
+        const stroke = isAct ? accent : borderCol;
+        const op = isAct ? 0.72 : 0.25;
+        const lw = isAct ? 1.5 : 0.9;
+        html += `<line x1="${x1}" y1="${yA}" x2="${x2}" y2="${yA}" stroke="${stroke}" stroke-opacity="${op}" stroke-width="${lw}"/>`;
+        html += `<line x1="${x1}" y1="${yB}" x2="${x2}" y2="${yB}" stroke="${stroke}" stroke-opacity="${op}" stroke-width="${lw}"/>`;
+        html += `<line x1="${x1}" y1="${yA}" x2="${x2}" y2="${yB}" stroke="${isAct ? amber : borderCol}" stroke-opacity="${op}" stroke-width="${lw}"/>`;
+        html += `<line x1="${x1}" y1="${yB}" x2="${x2}" y2="${yA}" stroke="${isAct ? amber : borderCol}" stroke-opacity="${op}" stroke-width="${lw}"/>`;
+      }
+      if (isAct) {
+        const ym = 36 + (start + len - 0.5) * 17;
+        html += `<rect x="${(x1+x2)/2 - 28}" y="${ym - 8}" width="56" height="15" rx="4" fill="${getCssVar("--surface")}" stroke="${amber}" stroke-width="1"/>`;
+        html += `<text x="${(x1+x2)/2}" y="${ym + 3}" text-anchor="middle" fill="${amber}" font-size="9.5" font-family="ui-monospace,monospace" font-weight="700">ζ=${z}</text>`;
+      }
+    }
+  }
+
+  // Draw BaseCaseMul pairings (stage 3 -> 4)
+  for (let p = 0; p < 8; p++) {
+    const isAct = nttStageActive === 3;
+    const x1 = cols[3] + 24, x2 = cols[4] - 24;
+    const y0 = 36 + (2 * p) * 17, y1 = 36 + (2 * p + 1) * 17;
+    const col = isAct ? emerald : borderCol;
+    const op = isAct ? 0.85 : 0.28;
+    html += `<line x1="${x1}" y1="${y0}" x2="${x2}" y2="${y0}" stroke="${col}" stroke-opacity="${op}" stroke-width="${isAct ? 1.6 : 0.9}"/>`;
+    html += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y1}" stroke="${col}" stroke-opacity="${op}" stroke-width="${isAct ? 1.6 : 0.9}"/>`;
+    html += `<line x1="${x1}" y1="${y0}" x2="${x2}" y2="${y1}" stroke="${col}" stroke-opacity="${op}" stroke-width="${isAct ? 1.2 : 0.8}"/>`;
+    html += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y0}" stroke="${col}" stroke-opacity="${op}" stroke-width="${isAct ? 1.2 : 0.8}"/>`;
+    if (isAct) {
+      html += `<text x="${(x1+x2)/2}" y="${(y0+y1)/2 + 3}" text-anchor="middle" fill="${emerald}" font-size="9" font-family="ui-monospace,monospace" font-weight="700">γ=${GAMMAS16[p]}</text>`;
+    }
+  }
+
+  // Draw coefficient nodes
+  for (let c = 0; c < 5; c++) {
+    for (let i = 0; i < 16; i++) {
+      const x = cols[c], y = 36 + i * 17;
+      const hi = c === nttStageActive || c === nttStageActive + 1;
+      html += `<rect x="${x - 22}" y="${y - 7}" width="44" height="14" rx="3.5" fill="${getCssVar("--surface")}" stroke="${hi ? accent : borderCol}" stroke-width="${hi ? 1.2 : 0.8}"/>`;
+      html += `<text x="${x}" y="${y + 3.2}" text-anchor="middle" fill="${textCol}" font-size="9.5" font-family="ui-monospace,monospace">${nttStagesData[c][i]}</text>`;
+    }
+  }
+  svg.innerHTML = html;
+
+  document.querySelectorAll(".ntt-stage-btn").forEach(b => {
+    const active = Number(b.dataset.stage) === nttStageActive;
+    b.style.borderColor = active ? accent : "";
+    b.style.color = active ? accent : "";
+    b.style.fontWeight = active ? "700" : "500";
+  });
+}
+
+document.querySelectorAll(".ntt-stage-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    nttStageActive = Number(btn.dataset.stage);
+    renderNttSvg();
+  });
+});
+document.getElementById("btnNttRandom").addEventListener("click", initNttVisualizer);
+
+document.getElementById("btnNtt256Test").addEventListener("click", () => {
+  const t0 = performance.now();
+  let errs = 0;
+  for (let trial = 0; trial < 20; trial++) {
+    const a = Uint16Array.from({ length: 256 }, () => Math.floor(Math.random() * Q_MOD));
+    const b = Uint16Array.from({ length: 256 }, () => Math.floor(Math.random() * Q_MOD));
+    const fast = invNtt256(mulNtts256(ntt256(a), ntt256(b)));
+    // Schoolbook check
+    const ref = new Uint16Array(256);
+    for (let i = 0; i < 256; i++) {
+      for (let j = 0; j < 256; j++) {
+        const p = (a[i] * b[j]) % Q_MOD;
+        if (i + j < 256) ref[i + j] = (ref[i + j] + p) % Q_MOD;
+        else ref[i + j - 256] = (ref[i + j - 256] + Q_MOD - p) % Q_MOD;
+      }
+    }
+    for (let i = 0; i < 256; i++) if (fast[i] !== ref[i]) { errs++; break; }
+  }
+  const ms = performance.now() - t0;
+  document.getElementById("ntt256Verify").innerHTML =
+    `<span style="color: ${errs === 0 ? "var(--emerald)" : "var(--rose)"}; font-weight: 700;">` +
+    `${errs === 0 ? "PASS: 20/20 random 256-coeff FIPS 203 NTTs matched O(n²) schoolbook (0 discrepancies)" : "FAIL"}</span> in ${ms.toFixed(1)} ms.`;
+});
+
+// Initial Boot
+syncThemeUI();
+setBasis2D([3, 4], [5, 7], "Skew");
+runToyLweCrack();
+</script>
+</body>
+</html>
